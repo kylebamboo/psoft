@@ -55,11 +55,13 @@ def _healthy():
         return False
 
 
-def ensure_server():
+def ensure_server(log_dir=Path("data")):
     """Use an embedding server already on PORT, or start one for the life of this process."""
     if _healthy():
         return
-    log = open(Path("data") / "llama-embed.log", "w")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "llama-embed.log"
+    log = open(log_path, "w")
     proc = subprocess.Popen(
         ["llama-server", "-m", str(MODEL), "--embedding", "--pooling", "last", "--host", "127.0.0.1",
          "--port", str(PORT), "-c", "8192", "-b", "8192", "-ub", "8192", "-np", "1", "-ngl", "99"],
@@ -67,11 +69,11 @@ def ensure_server():
     atexit.register(proc.terminate)
     for _ in range(120):
         if proc.poll() is not None:
-            sys.exit("llama-server exited; see data/llama-embed.log")
+            sys.exit(f"llama-server exited; see {log_path}")
         if _healthy():
             return
         time.sleep(0.5)
-    sys.exit("llama-server did not become ready; see data/llama-embed.log")
+    sys.exit(f"llama-server did not become ready; see {log_path}")
 
 
 def embed(text: str) -> np.ndarray:
@@ -98,11 +100,11 @@ def _chunk_file(job):
         return rel, None, [repr(e)]
 
 
-def build(con, src: Path, workers: int):
+def build(con, src: Path, workers: int, log_dir: Path):
     files = [(str(p), p.relative_to(src).as_posix()) for p in sorted(src.rglob("*")) if p.suffix in (".pcode", ".sql")]
     if not files:
         sys.exit(f"no .pcode or .sql files under {src}")
-    ensure_server()
+    ensure_server(log_dir)
     failed, new = [], 0
     known = {row[0] for row in con.execute("SELECT DISTINCT path FROM chunks")}
     with ProcessPoolExecutor(workers) as pool:
@@ -133,9 +135,12 @@ def build(con, src: Path, workers: int):
     con.commit()
     total = con.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     print(f"{len(files)} files, {total} chunks ({new} newly embedded), {len(failed)} parse failures")
+    failures = log_dir / "parse_failures.log"
+    failures.unlink(missing_ok=True)  # never leave an earlier run's list behind
     if failed:
-        Path("data/parse_failures.log").write_text("\n".join(failed) + "\n")
-        print("see data/parse_failures.log")
+        failures.parent.mkdir(parents=True, exist_ok=True)
+        failures.write_text("\n".join(failed) + "\n")
+        print(f"see {failures}")
 
 
 def _delete(con, rel):
@@ -154,18 +159,20 @@ def keyword_query(q: str) -> str:
 
 
 class Searcher:
-    def __init__(self, con):
+    def __init__(self, con, log_dir=Path("data")):
         rows = con.execute("SELECT id, vec FROM chunks WHERE model=?", (MODEL.name,)).fetchall()
         if not rows:
             sys.exit("index is empty for this model; run build first")
-        self.con = con
+        self.con, self.log_dir, self.ready = con, log_dir, False
         self.ids = np.array([r[0] for r in rows])
         self.matrix = np.vstack([np.frombuffer(r[1], dtype=np.float32) for r in rows])
-        ensure_server()
 
     def rank(self, query: str, mode: str = "hybrid", depth: int = 50):
         vector, keyword = [], []
         if mode in ("hybrid", "vector"):
+            if not self.ready:
+                ensure_server(self.log_dir)
+                self.ready = True
             scores = self.matrix @ embed(QUERY_PREFIX + query)
             vector = [int(i) for i in self.ids[np.argsort(-scores)[:depth]]]
         match = keyword_query(query)
@@ -218,9 +225,10 @@ def main():
     args = ap.parse_args()
 
     con = connect(args.db)
+    log_dir = Path(args.db).parent
     if args.command == "build":
-        return build(con, args.src, args.workers)
-    searcher = Searcher(con)
+        return build(con, args.src, args.workers, log_dir)
+    searcher = Searcher(con, log_dir)
     if args.command == "eval":
         return evaluate(searcher, args.questions)
     for position, chunk_id in enumerate(searcher.rank(args.query, args.mode)[: args.k], 1):

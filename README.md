@@ -7,6 +7,7 @@ source .venv/bin/activate          # Python 3.12; pip install -r requirements.tx
 python -m pcembed.index build samples
 python -m pcembed.index search "which code writes JOB.LOCATION?" --code
 python -m pcembed.index eval eval/questions.jsonl
+python -m unittest
 ```
 
 | File | Does |
@@ -31,10 +32,14 @@ PS_DSN=host/service PS_USER=readonly PS_PASSWORD=... python -m pcembed.extract -
 python -m pcembed.index --db data/real.db build data/src
 ```
 
+Re-extracting into the same `--out` deletes files an earlier run wrote that are gone from the database.
+
 ## Not yet verified
 
 - `KINDS` (the `OBJECTID1` mapping) and the folder layout in `extract.py`, against a real `PSPCMTXT`.
   Component and Application Engine keys may differ from the samples.
+- How `extract.py` chooses among variants: generic or Oracle only, nothing dated in the future, then
+  database type over market over date.
 - `antlr4-python3-runtime` must stay at 4.12.0 to match the generated parser.
 - `ACTIONS` (AE action types) and the AE/SQL queries in `extract.py`.
 - The samples are made up and the eval questions were written alongside them, so scores only show the
@@ -42,12 +47,11 @@ python -m pcembed.index --db data/real.db build data/src
 
 ## Known gaps
 
-- The grammar rejects `create ShortName()` and `protected` instance variables; `_mask` in `chunker.py`
-  works around both. Other gaps may show up on real code: check `data/parse_failures.log`.
-
+- The grammar rejects `+=`, `-=`, `|=`, `create ShortName()` and `protected` instance variables; `_mask`
+  in `chunker.py` works around them. Other gaps may show up on real code: check `parse_failures.log`,
+  written beside the database.
 - No program-level chunk: step order, Call Section actions and state records are not indexed.
 - SQL table detection is regex-based, not a SQL parser.
-
 - `SQLExec` output variables that are record fields are counted as reads, not writes.
 - Fields reached through long rowset chains are not listed in reads/writes (keyword search still finds them).
 - Parsing and embedding are incremental by content, but every build re-parses all files.

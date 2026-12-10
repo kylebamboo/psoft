@@ -1,6 +1,7 @@
 """Cut PeopleCode (parsed with ANTLR) and SQL into embeddable chunks with metadata."""
 
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +14,10 @@ from peoplecodeparser.PeopleCodeLexer import PeopleCodeLexer
 from peoplecodeparser.PeopleCodeParser import PeopleCodeParser as P
 
 MAX_CHARS = 6000
+# The parser and ANTLR's getText() recurse once per term of a long expression.
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+# Strings and comments, matched together so whichever starts first wins.
+PCODE_SKIP = r'"(?:[^"]|"")*"|/\*.*?\*/|<\*.*?\*>|/\+.*?\+/|\brem\b[^;]*;'
 
 # `Record.JOB`, `Scroll.JOB` etc. name a definition; they are not RECORD.FIELD.
 DEFINITION_PREFIXES = {
@@ -39,7 +44,7 @@ class Chunk:
 
     def header(self) -> str:
         lines = [f"Location: {self.location}", f"Unit: {self.kind} {self.name}".rstrip()]
-        for label, key in (("Class", "class"), ("Class calls", "class_calls"), ("Reads", "reads"), ("Writes", "writes"), ("SQL reads", "tables"), ("SQL writes", "table_writes"),
+        for label, key in (("Class", "class"), ("Class calls", "class_calls"), ("Reads", "reads"), ("Writes", "writes"), ("Sets properties", "property_writes"), ("SQL reads", "tables"), ("SQL writes", "table_writes"),
                            ("SQL objects", "sql_objects"), ("Sets state", "state_set"), ("Binds", "binds"),
                            ("Definitions", "definitions"), ("Calls", "calls")):
             if self.refs.get(key):
@@ -82,22 +87,32 @@ def _parse(text: str, is_class: bool):
     return tree, tokens, errors.errors
 
 
-def _mask(text: str) -> str:
-    """Hide two valid constructs the grammar rejects, keeping every character offset.
+def _mask(text: str):
+    """Hide valid constructs the grammar rejects, keeping every character offset.
 
-    `create ShortName()` becomes a plain call, and instance variables in a `protected`
-    section are blanked. Only the parser sees this; chunks are cut from the original.
+    `+=`, `-=` and `|=` become `=`, `create ShortName()` becomes a plain call, and instance
+    variables in a `protected` section are blanked. Only the parser sees this; chunks are
+    cut from the original. Returns the masked text and the offsets of compound `=` signs.
     """
     def blank(m):
         return re.sub(r"[^\n]", " ", m.group())
 
-    text = re.sub(r"\bcreate(?=\s+\w+\s*\()", blank, text, flags=re.I)
+    compound = set()
+
+    def rewrite(m):
+        if m.group("op"):
+            compound.add(m.start() + 1)
+            return " ="
+        return blank(m) if m.group("create") else m.group()
+
+    text = re.sub(rf"(?P<skip>{PCODE_SKIP})|(?P<op>[+\-|]=)|(?P<create>\bcreate(?=\s+\w+\s*\())",
+                  rewrite, text, flags=re.I | re.S)
     section = re.search(r"^\s*protected\b(.*?)^\s*(?:private\b|end-class\b)", text, re.I | re.M | re.S)
     if section:
         start, end = section.span(1)
         body = re.sub(r"^[ \t]*instance\b[^;]*;", blank, text[start:end], flags=re.I | re.M)
         text = text[:start] + body + text[end:]
-    return text
+    return text, compound
 
 
 def _walk(node):
@@ -135,8 +150,8 @@ def _record_field(expr, record_vars):
 def sql_references(sql: str) -> dict:
     """Tables read/written, SQL objects used and state-record fields in SQL or meta-SQL."""
     refs = {}
-    sql = re.sub(r"/\*.*?\*/|--[^\n]*", " ", sql, flags=re.S)
-    sql = re.sub(r"'(?:[^']|'')*'", "''", sql)
+    sql = re.sub(r"'(?:[^']|'')*'|/\*.*?\*/|--[^\n]*",
+                 lambda m: "''" if m.group().startswith("'") else " ", sql, flags=re.S)
     sql = re.sub(r"%Table\(\s*(\w+)\s*\)", r"PS_\1", sql, flags=re.I)
     for name in re.findall(r"%SQL\(\s*(\w+)", sql, re.I):
         _add(refs, "sql_objects", name.upper())
@@ -145,8 +160,13 @@ def sql_references(sql: str) -> dict:
             _add(refs, "state_set", name.strip().upper())
     for name in re.findall(r"%Bind\(\s*([\w.]+)", sql, re.I):
         _add(refs, "binds", name.upper())
+    for name in re.findall(r"%InsertSelect(?:WithLongs)?\(\s*(?:DISTINCT\s*,\s*)?(\w+)", sql, re.I):
+        _add(refs, "table_writes", f"PS_{name.upper()}")
 
-    write = r"\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+(?:SYSADM\.)?([A-Z][\w$#]*)|%TruncateTable\(\s*([\w$#]+)"
+    # "WHEN MATCHED THEN UPDATE SET" and "FOR UPDATE OF" do not name a table.
+    sql = re.sub(r"\b(THEN|FOR)\s+UPDATE\b", r"\1", sql, flags=re.I)
+    write = (r"\b(?:INSERT\s+INTO|UPDATE|DELETE(?:\s+FROM)?|MERGE\s+INTO)\s+(?:SYSADM\.)?"
+             r"(?!(?:SET|OF|FROM|WHERE|CASCADE)\b)([A-Z][\w$#]*)|%TruncateTable\(\s*([\w$#]+)")
     for match in re.finditer(write, sql, re.I):
         _add(refs, "table_writes", (match.group(1) or match.group(2)).upper())
     reads = re.sub(r"\bDELETE\s+FROM\b", "DELETE", sql, flags=re.I)
@@ -158,12 +178,29 @@ def sql_references(sql: str) -> dict:
     return refs
 
 
+def _looks_like_sql(text: str) -> bool:
+    """Tell SQL held in a PeopleCode string apart from messages that start with 'Update', etc."""
+    table = r"(?:%Table\(|SYSADM\.|PS)"
+    statements = (
+        rf"\s*SELECT\b.*\bFROM\s+(?:{table}|[\w$#]+(?:\s+\w{{1,3}})?\s*(?:$|,|WHERE\b|ORDER\b|GROUP\b))",
+        r"\s*INSERT\s+INTO\s+\S+",
+        r"\s*UPDATE\s+[\w$#.%()]+(?:\s+\w{1,3})?\s+SET\b",
+        rf"\s*DELETE(?:\s+FROM)?\s+{table}",
+        r"\s*MERGE\s+INTO\b",
+        r"\s*%(?:Select|Insert|Update|Delete|Truncate|SQL)",
+    )
+    if any(re.match(p, text, re.I | re.S) for p in statements):
+        return True
+    # Fragments such as "FROM PS_JOB J": upper case only, so prose does not match.
+    return re.search(rf"\b(?:FROM|JOIN)\s+{table}", text) is not None
+
+
 def chunk_sql(text: str, rel_path: str):
-    return _make(rel_path, "sql", "", 1, text, sql_references(text), True)
+    return _make(rel_path, "sql", "", _numbered(text, 1), sql_references(text), True)
 
 
 def _variable_types(node, imports, skip=()):
-    """{'&var': 'PKG:Class'} for variables and parameters declared with a class type."""
+    """{'&var': 'PKG:Class'} for variables and parameters declared with an application class."""
     types = {}
     stack = [node]
     while stack:
@@ -177,10 +214,19 @@ def _variable_types(node, imports, skip=()):
                 continue
             name = kind.getText()
             name = imports.get(name.lower(), name)
-            if ":" in name:
+            if ":" in name and not name.lower().startswith("arrayof"):
                 for var in names if isinstance(names, list) else [names]:
                     types[var.getText().lower()] = name
     return types
+
+
+def _record_vars(text: str) -> dict:
+    """{'&var': 'RECORD'} from CreateRecord/GetRecord assignments; ambiguous names are dropped."""
+    found = {}
+    pattern = r"(&\w+)\s*=\s*(?:[^=;]*?\.\s*)?(?:CreateRecord|GetRecord)\s*\(\s*Record\.(\w+)\s*\)"
+    for var, record in re.findall(pattern, text, re.I):
+        found.setdefault(var.lower(), set()).add(record.upper())
+    return {var: records.pop() for var, records in found.items() if len(records) == 1}
 
 
 def _class_info(tree, rel_path):
@@ -215,33 +261,57 @@ def _class_calls(node, info, types):
     return calls
 
 
-def _references(node):
-    refs, record_vars, written = {}, {}, set()
+def _references(node, shared_records, compound):
+    refs, written, both = {}, set(), set()
     nodes = list(_walk(node))
+    text = node.getText()
+    record_vars = {**shared_records, **_record_vars(";".join(
+        n.getText() for n in nodes
+        if isinstance(n, (P.ExpressionStmtContext, P.LocalVariableDeclAssignmentContext))))}
 
-    # First pass: record variables and assignment targets.
+    # PeopleCode uses `=` for both; at statement level it is an assignment.
     for n in nodes:
-        if isinstance(n, (P.ExpressionStmtContext, P.LocalVariableDeclAssignmentContext)):
-            text = n.getText()
-            m = re.search(r"(&\w+)=(?:CreateRecord|GetRecord)\(Record\.(\w+)\)", text, re.I)
-            if m:
-                record_vars[m.group(1).lower()] = m.group(2).upper()
-        # PeopleCode uses `=` for both; at statement level it is an assignment.
         if isinstance(n, P.ExpressionStmtContext) and isinstance(n.expression(), P.EqualityExprContext):
             if n.expression().EQ():
-                written.add(id(n.expression().expression(0)))
+                target = id(n.expression().expression(0))
+                written.add(target)
+                if n.expression().EQ().getSymbol().start in compound:
+                    both.add(target)
 
     # &rec.Insert() and friends write the record's table without any SQL text.
     for var, record in record_vars.items():
-        if re.search(rf"{re.escape(var)}\.(Insert|Update|Delete)\(", node.getText(), re.I):
+        if re.search(rf"{re.escape(var)}\.(Insert|Update|Delete)\(", text, re.I):
             _add(refs, "table_writes", f"PS_{record}")
 
+    consumed = set()  # literals already scanned as part of a concatenation
+    for n in nodes:
+        if isinstance(n, P.ConcatenationExprContext) and id(n) not in consumed:
+            pieces, stack = [], [n]
+            while stack:
+                part = stack.pop()
+                consumed.add(id(part))
+                if isinstance(part, P.ConcatenationExprContext):
+                    stack.extend(reversed(part.expression()))
+                elif isinstance(part, P.LiteralExprContext) and part.literal().StringLiteral():
+                    consumed.add(id(part.literal()))
+                    pieces.append(part.literal().getText()[1:-1])
+                else:
+                    pieces.append(" ? ")
+            _add_sql(refs, "".join(pieces))
     for n in nodes:
         if isinstance(n, P.DotAccessExprContext):
             name = _record_field(n, record_vars)
             base = n.expression()
             if name:
-                _add(refs, "writes" if id(n) in written else "reads", name)
+                props = [a.genericID().getText() for a in n.dotAccess()[1:]]
+                if id(n) not in written:
+                    _add(refs, "reads", name)
+                elif [x.lower() for x in props] in ([], ["value"]):
+                    _add(refs, "writes", name)
+                    if id(n) in both:
+                        _add(refs, "reads", name)
+                else:  # e.g. .Visible or .Enabled: the field's value does not change
+                    _add(refs, "property_writes", ".".join([name, *props]))
             elif isinstance(base, P.IdentifierExprContext) and not n.dotAccess()[0].LPAREN():
                 prefix = DEFINITION_PREFIXES.get(base.getText().lower())
                 if prefix:
@@ -253,13 +323,17 @@ def _references(node):
             _add(refs, "calls", n.genericID().getText())
         elif isinstance(n, P.ObjectCreateContext):
             _add(refs, "calls", n.appClassPath().getText())
-        elif isinstance(n, P.LiteralContext) and n.StringLiteral():
-            literal = n.getText()[1:-1]
-            if re.match(r"\s*(SELECT|INSERT|UPDATE|DELETE|MERGE|%)", literal, re.I):
-                for key, values in sql_references(literal.replace('""', '"')).items():
-                    for value in values:
-                        _add(refs, key, value)
+        elif isinstance(n, P.LiteralContext) and n.StringLiteral() and id(n) not in consumed:
+            _add_sql(refs, n.getText()[1:-1])
     return refs
+
+
+def _add_sql(refs, literal: str):
+    literal = literal.replace('""', '"')
+    if _looks_like_sql(literal):
+        for key, values in sql_references(literal).items():
+            for value in values:
+                _add(refs, key, value)
 
 
 def _start_with_comments(ctx, tokens) -> int:
@@ -274,20 +348,28 @@ def _start_with_comments(ctx, tokens) -> int:
     return start
 
 
-def _split(code: str, first_line: int):
-    """Split oversized code on line boundaries, preferring blank lines."""
-    parts, buf, line, begin = [], [], first_line, first_line
-    size = 0
-    for text in code.splitlines(keepends=True):
-        buf.append(text)
+def _split(lines):
+    """Split [(line_number, text)] into (first, last, code) parts, preferring blank lines."""
+    parts, buf, size = [], [], 0
+
+    def flush():
+        code = "".join(text for _, text in buf)
+        if code.strip():
+            parts.append((buf[0][0], buf[-1][0], code))
+
+    for number, text in lines:
+        buf.append((number, text))
         size += len(text)
         if size >= MAX_CHARS or (size >= MAX_CHARS * 0.7 and not text.strip()):
-            parts.append((begin, line, "".join(buf)))
-            buf, size, begin = [], 0, line + 1
-        line += 1
-    if "".join(buf).strip():
-        parts.append((begin, line - 1, "".join(buf)))
+            flush()
+            buf, size = [], 0
+    if buf:
+        flush()
     return parts
+
+
+def _numbered(code: str, first_line: int):
+    return list(enumerate(code.splitlines(keepends=True), first_line))
 
 
 def describe_location(rel_path: str) -> str:
@@ -308,12 +390,32 @@ def describe_location(rel_path: str) -> str:
     return f"{kind} {' > '.join(keys)}"
 
 
-def _make(path, kind, name, start_line, code, refs, ok):
+def _make(path, kind, name, lines, refs, ok):
     location = describe_location(path)
     return [
         Chunk(path, location, kind, name, first, last, part, refs, ok)
-        for first, last, part in _split(code, start_line)
+        for first, last, part in _split(lines)
     ]
+
+
+def _remainder(text: str, spans):
+    """Numbered lines left after cutting out `spans`, so line numbers stay true."""
+    kept = list(text)
+    for start, stop in spans:
+        for i in range(start, stop):
+            if kept[i] != "\n":
+                kept[i] = "\0"
+    lines = []
+    for number, line in enumerate("".join(kept).split("\n"), 1):
+        cut = "\0" in line
+        line = line.replace("\0", "")
+        if line.strip() == ";" or (cut and not line.strip(" \t;")):
+            continue
+        if line.strip() or (lines and lines[-1][1].strip()):
+            lines.append((number, line + "\n"))
+    while lines and not lines[-1][1].strip():
+        lines.pop()
+    return lines
 
 
 def chunk_source(text: str, rel_path: str):
@@ -324,12 +426,23 @@ def chunk_source(text: str, rel_path: str):
     if rel_path.endswith(".sql"):
         return chunk_sql(text, rel_path), []
     is_class = Path(rel_path).parts[0] == "apppackage"
-    tree, tokens, errors = _parse(text, is_class)
-    if errors and (masked := _mask(text)) != text:
-        tree, tokens, errors = _parse(masked, is_class)
-    if errors:  # keep the code searchable even when the parse fails
-        return _make(rel_path, "raw", "", 1, text, {}, False), errors
+    compound = set()
+    try:
+        tree, tokens, errors = _parse(text, is_class)
+        if errors:
+            masked, offsets = _mask(text)
+            if masked != text:
+                tree, tokens, errors = _parse(masked, is_class)
+                compound = offsets
+        if not errors:
+            return _chunk_tree(tree, tokens, text, rel_path, is_class, compound), []
+    except RecursionError:
+        errors = ["expression too deeply nested to parse"]
+    # Keep the code searchable even when the parse fails.
+    return _make(rel_path, "raw", "", _numbered(text, 1), {}, False), errors
 
+
+def _chunk_tree(tree, tokens, text, rel_path, is_class, compound):
     units = {
         P.FunctionDefinitionContext: ("function", lambda c: c.allowableFunctionName().getText()),
         P.MethodContext: ("method", lambda c: c.genericID().getText()),
@@ -337,16 +450,29 @@ def chunk_source(text: str, rel_path: str):
         P.SetterContext: ("setter", lambda c: c.genericID().getText()),
     }
     info = _class_info(tree, rel_path)
-    shared = _variable_types(tree, info["imports"], skip=tuple(units))
+    # Instance and component variables are visible everywhere; parameters only in their method.
+    shared = _variable_types(tree, info["imports"], skip=(*units, P.MethodHeaderContext))
+    parameters = {
+        n.genericID().getText().lower(): _variable_types(n, info["imports"])
+        for n in _walk(tree) if isinstance(n, P.MethodHeaderContext)
+    }
     # Read from the original text so blanked `protected` declarations still count.
     for kind, var in re.findall(r"^\s*instance\s+([\w:]+)\s+(&\w+)", text, re.I | re.M):
-        shared[var.lower()] = info["imports"].get(kind.lower(), kind) if ":" not in kind else kind
+        kind = info["imports"].get(kind.lower(), kind)
+        if ":" in kind:
+            shared[var.lower()] = kind
+    declared = {
+        var.lower()
+        for names in re.findall(r"^\s*(?:instance|component|global)\s+record\s+([^;]+)", text, re.I | re.M)
+        for var in re.findall(r"&\w+", names)
+    }
+    shared_records = {var: record for var, record in _record_vars(text).items() if var in declared}
 
-    def references(node):
-        refs = _references(node)
+    def references(node, unit=""):
+        refs = _references(node, shared_records, compound)
         if "calls" in refs:  # expand short class names from `create Name()`
             refs["calls"] = [info["imports"].get(c.lower(), c) for c in refs["calls"]]
-        types = {**shared, **_variable_types(node, info["imports"])}
+        types = {**shared, **parameters.get(unit.lower(), {}), **_variable_types(node, info["imports"])}
         for call in _class_calls(node, info, types):
             _add(refs, "class_calls", call)
         if is_class:
@@ -359,26 +485,21 @@ def chunk_source(text: str, rel_path: str):
             kind, namer = units[type(node)]
             start, stop = _start_with_comments(node, tokens), node.stop.stop + 1
             spans.append((start, stop))
-            chunks += _make(rel_path, kind, namer(node), text.count("\n", 0, start) + 1,
-                            text[start:stop], references(node), True)
+            name = namer(node)
+            lines = _numbered(text[start:stop], text.count("\n", 0, start) + 1)
+            unit = name if kind == "method" else ""
+            chunks += _make(rel_path, kind, name, lines, references(node, unit), True)
 
     # Everything outside functions/methods: event body or class declaration.
-    rest, pos = [], 0
-    for start, stop in sorted(spans):
-        rest.append(text[pos:start])
-        pos = stop
-    rest.append(text[pos:])
-    remainder = re.sub(r"\n\s*;?\s*(?=\n)", "\n", "".join(rest)).strip(" \n;")
+    remainder = _remainder(text, spans)
     if remainder:
         refs = {}
         for node in _outside_units(tree, tuple(units)):
             for key, values in references(node).items():
                 for value in values:
                     _add(refs, key, value)
-        first = text.find(remainder.split("\n", 1)[0])
-        chunks += _make(rel_path, "class" if is_class else "main", "",
-                        text.count("\n", 0, max(first, 0)) + 1, remainder, refs, True)
-    return chunks, []
+        chunks += _make(rel_path, "class" if is_class else "main", "", remainder, refs, True)
+    return chunks
 
 
 def _outside_units(node, unit_types):
