@@ -1,0 +1,13 @@
+/* Show weekly total hours and gray out approved timesheets */
+Local Rowset &rows = GetLevel0()(1).GetRowset(Scroll.XX_TIME_LINE);
+Local number &i, &total;
+
+For &i = 1 To &rows.ActiveRowCount
+   &total = &total + &rows(&i).XX_TIME_LINE.HOURS.Value;
+End-For;
+
+XX_TIME_WRK.TOTAL_HOURS.Value = &total;
+
+If XX_TIME_HDR.APPR_STATUS.Value = "A" Then
+   XX_TIME_HDR.COMMENTS.DisplayOnly = True;
+End-If;

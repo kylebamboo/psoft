@@ -1,0 +1,8 @@
+/* Default business unit and location from the employee's latest job row */
+Local string &bu, &loc;
+
+If All(JOB.EMPLID.Value) Then
+   SQLExec("SELECT BUSINESS_UNIT, LOCATION FROM PS_JOB J WHERE J.EMPLID = :1 AND J.EFFDT = (SELECT MAX(EFFDT) FROM PS_JOB WHERE EMPLID = J.EMPLID AND EMPL_RCD = J.EMPL_RCD AND EFFDT <= %CurrentDateIn)", JOB.EMPLID.Value, &bu, &loc);
+   JOB.BUSINESS_UNIT.Value = &bu;
+   JOB.LOCATION.Value = &loc;
+End-If;

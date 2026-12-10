@@ -1,0 +1,18 @@
+/* Merit percentage depends on the performance rating */
+Local number &pct;
+
+Evaluate XX_MERIT_AET.RATING.Value
+When = "5"
+   &pct = 6;
+   Break;
+When = "4"
+   &pct = 4;
+   Break;
+When = "3"
+   &pct = 2.5;
+   Break;
+When-Other
+   &pct = 0;
+End-Evaluate;
+
+XX_MERIT_AET.NEW_COMPRATE.Value = Round(XX_MERIT_AET.COMPRATE.Value * (1 + &pct / 100), 2);

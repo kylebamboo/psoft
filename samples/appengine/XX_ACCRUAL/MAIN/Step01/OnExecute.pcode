@@ -1,0 +1,24 @@
+/* Monthly vacation accrual: add hours to every active employee's balance */
+Local SQL &emps;
+Local string &emplid;
+Local number &years, &hours;
+Local Record &bal;
+
+&emps = CreateSQL("SELECT EMPLID, FLOOR(MONTHS_BETWEEN(%CurrentDateIn, HIRE_DT) / 12) FROM PS_EMPLOYMENT WHERE TERMINATION_DT IS NULL");
+
+While &emps.Fetch(&emplid, &years)
+   If &years >= 10 Then
+      &hours = 16.67;
+   Else
+      &hours = 10;
+   End-If;
+   &bal = CreateRecord(Record.XX_VAC_BAL);
+   &bal.EMPLID.Value = &emplid;
+   If &bal.SelectByKey() Then
+      &bal.HOURS_BAL.Value = &bal.HOURS_BAL.Value + &hours;
+      &bal.Update();
+   Else
+      &bal.HOURS_BAL.Value = &hours;
+      &bal.Insert();
+   End-If;
+End-While;

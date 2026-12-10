@@ -1,0 +1,45 @@
+class Logger
+   method Logger(&source As string);
+   method Info(&msg As string);
+   method LogError(&msg As string);
+   property number Level get set;
+private
+   method Write(&severity As string, &msg As string);
+   instance string &src;
+   instance number &lvl;
+   Constant &MAX_LEN = 254;
+end-class;
+
+method Logger
+   /+ &source as String +/
+   &src = &source;
+   &lvl = 1;
+end-method;
+
+get Level
+   /+ Returns Number +/
+   Return &lvl;
+end-get;
+
+set Level
+   /+ &NewValue as Number +/
+   &lvl = Max(0, &NewValue);
+end-set;
+
+method Info
+   /+ &msg as String +/
+   If &lvl >= 1 Then
+      %This.Write("I", &msg);
+   End-If;
+end-method;
+
+method LogError
+   /+ &msg as String +/
+   %This.Write("E", &msg);
+end-method;
+
+method Write
+   /+ &severity as String, +/
+   /+ &msg as String +/
+   SQLExec("INSERT INTO PS_XX_APP_LOG (LOG_DTTM, SOURCE, SEVERITY, MESSAGE_TEXT) VALUES (%CurrentDateTimeIn, :1, :2, :3)", &src, &severity, Left(&msg, &MAX_LEN));
+end-method;

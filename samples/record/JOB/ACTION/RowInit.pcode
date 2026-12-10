@@ -1,0 +1,13 @@
+<* Lock the action reason for terminated rows *>
+Evaluate JOB.ACTION.Value
+When = "TER"
+When = "RET"
+   JOB.ACTION_REASON.Enabled = True;
+   JOB.EXPECTED_RETURN_DT.Visible = False;
+   Break;
+When = "LOA"
+   JOB.EXPECTED_RETURN_DT.Visible = True;
+   Break;
+When-Other
+   JOB.EXPECTED_RETURN_DT.Visible = False;
+End-Evaluate;

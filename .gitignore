@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.DS_Store
+.env
+.claude/
+
+# Anything from a real PeopleSoft system: exports, extracted code, indexes, logs
+data/
+*.csv
+*.db
+*.log
+eval/private*

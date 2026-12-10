@@ -1,0 +1,35 @@
+{"q":"where do we default business unit and location when an employee id is entered?","path":"record/JOB/EMPLID/FieldChange.pcode"}
+{"q":"stop users from entering a job date before the person was hired","path":"record/JOB/EFFDT/FieldEdit.pcode"}
+{"q":"what happens to location when the department changes","path":"record/JOB/DEPTID/FieldChange.pcode"}
+{"q":"show expected return date for people on leave","path":"record/JOB/ACTION/RowInit.pcode"}
+{"q":"warn if a raise is too big","path":"record/COMPENSATION/COMPRATE/SaveEdit.pcode","name":""}
+{"q":"minimum age check","path":"record/PERSONAL_DATA/BIRTHDATE/FieldEdit.pcode"}
+{"q":"function that returns a worker's display name","path":"record/FUNCLIB_HR/EMPLID/FieldFormula.pcode","name":"GetEmployeeName"}
+{"q":"is this employee currently active","path":"record/FUNCLIB_HR/EMPLID/FieldFormula.pcode","name":"IsActiveEmployee"}
+{"q":"web service that returns JSON","path":"record/WEBLIB_HR/ISCRIPT1/FieldFormula.pcode"}
+{"q":"hide salary information from non payroll staff","path":"component/JOB_DATA/GBL/PostBuild.pcode"}
+{"q":"audit trail when job data is saved","path":"component/JOB_DATA/GBL/SavePostChange.pcode"}
+{"q":"who gets emailed when someone is terminated","path":"apppackage/HR_UTIL/Notifier.pcode"}
+{"q":"validate a social security number","path":"apppackage/HR_UTIL/Validator.pcode","name":"IsValidNationalId"}
+{"q":"check for overlapping absences","path":"apppackage/HR_UTIL/Validator.pcode","name":"HasOverlappingLeave"}
+{"q":"convert money between currencies","path":"apppackage/FIN_UTIL/CurrencyConverter.pcode","name":"Convert"}
+{"q":"write departments out to a CSV file","path":"apppackage/INT_UTIL/FileExporter.pcode","name":"ExportDepartments"}
+{"q":"batch job that adds vacation hours","path":"appengine/XX_ACCRUAL/MAIN/Step01/OnExecute.pcode"}
+{"q":"total weekly hours on the timesheet","path":"page/XX_TIMESHEET/Activate.pcode"}
+{"q":"which code writes to XX_JOB_AUDIT.OPRID","path":"component/JOB_DATA/GBL/SavePostChange.pcode"}
+{"q":"JOB.EFFDT hire date edit","path":"record/JOB/EFFDT/FieldEdit.pcode"}
+{"q":"which step stages employees for the merit increase?","path":"appengine/XX_MERIT/MAIN/Stage/SQL.sql"}
+{"q":"how is the raise percentage calculated from performance rating","path":"appengine/XX_MERIT/CALC/Loop/OnExecute.pcode"}
+{"q":"where do we update the new compensation rate in the staging table","path":"appengine/XX_MERIT/CALC/Loop/SQL.sql"}
+{"q":"check that payroll is confirmed before exporting","path":"appengine/XX_PAYEXP/MAIN/CheckRun/DoWhen.sql"}
+{"q":"create the bank payment file","path":"appengine/XX_PAYEXP/MAIN/WriteFile/OnExecute.pcode"}
+{"q":"delete old audit history","path":"appengine/XX_PURGE/MAIN/Purge/SQL.sql"}
+{"q":"how far back do we keep audit rows","path":"appengine/XX_PURGE/MAIN/Cutoff/DoSelect.sql"}
+{"q":"reusable logic for the current effective dated job row","path":"sql/XX_LATEST_JOB_EFFDT.sql"}
+{"q":"view showing each employee's current department and name","path":"view/XX_CURR_JOB_VW.sql"}
+{"q":"what happens when a new hire event is processed","path":"apppackage/XX_HR/Integration/NewHireHandler.pcode","name":"Process"}
+{"q":"deactivate badge when someone leaves","path":"apppackage/XX_HR/Integration/TerminationHandler.pcode","name":"Process"}
+{"q":"which class handles rehire actions","path":"apppackage/XX_HR/Integration/HandlerFactory.pcode","name":"Create"}
+{"q":"where are errors from event handlers caught","path":"apppackage/XX_HR/Integration/BaseHandler.pcode","name":"Handle"}
+{"q":"insert into the application log table","path":"apppackage/XX_HR/Util/Logger.pcode","name":"Write"}
+{"q":"interface for HR lifecycle events","path":"apppackage/XX_HR/Integration/IEventHandler.pcode"}

@@ -1,0 +1,4 @@
+UPDATE %Table(XX_PAY_RUNCTL)
+   SET LAST_SENT_DTTM = %CurrentDateTimeIn
+ WHERE OPRID = %Bind(OPRID)
+   AND RUN_CNTL_ID = %Bind(RUN_CNTL_ID)

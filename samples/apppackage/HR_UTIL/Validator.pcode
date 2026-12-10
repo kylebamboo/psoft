@@ -1,0 +1,35 @@
+class Validator
+   method Validator(&strict As boolean);
+   method IsValidNationalId(&nid As string) Returns boolean;
+   method HasOverlappingLeave(&emplid As string, &beginDt As date, &endDt As date) Returns boolean;
+   property boolean Strict get;
+private
+   instance boolean &isStrict;
+end-class;
+
+method Validator
+   /+ &strict as Boolean +/
+   &isStrict = &strict;
+end-method;
+
+get Strict
+   /+ Returns Boolean +/
+   Return &isStrict;
+end-get;
+
+method IsValidNationalId
+   /+ &nid as String +/
+   /+ Returns Boolean +/
+   Local string &digits = Substitute(&nid, "-", "");
+   Return (Len(&digits) = 9 And IsDigits(&digits));
+end-method;
+
+method HasOverlappingLeave
+   /+ &emplid as String, +/
+   /+ &beginDt as Date, +/
+   /+ &endDt as Date +/
+   /+ Returns Boolean +/
+   Local number &count;
+   SQLExec("SELECT COUNT(*) FROM PS_GP_ABS_EVENT WHERE EMPLID = :1 AND BGN_DT <= :2 AND END_DT >= :3", &emplid, &endDt, &beginDt, &count);
+   Return (&count > 0);
+end-method;

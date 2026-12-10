@@ -1,0 +1,2 @@
+MessageBox(0, "", 0, 0, "Audit purge finished for rows before " | XX_PURGE_AET.CUTOFF_DT.Value);
+CommitWork();

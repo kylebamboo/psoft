@@ -1,0 +1,4 @@
+peoplecodeparser==1.1.6
+antlr4-python3-runtime==4.12.0
+numpy
+# oracledb  # only for extract.py --oracle

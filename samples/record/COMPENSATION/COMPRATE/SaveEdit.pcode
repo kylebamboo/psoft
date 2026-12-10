@@ -1,0 +1,15 @@
+Component number &maxRaisePct;
+
+Function GetPriorRate(&emplid As string) Returns number
+   Local number &rate;
+   SQLExec("SELECT COMPRATE FROM PS_COMPENSATION WHERE EMPLID = :1 ORDER BY EFFDT DESC", &emplid, &rate);
+   Return &rate;
+End-Function;
+
+Local number &prior = GetPriorRate(JOB.EMPLID.Value);
+
+If &prior > 0 Then
+   If (COMPENSATION.COMPRATE.Value - &prior) / &prior * 100 > &maxRaisePct Then
+      Warning MsgGet(1000, 40, "Salary increase exceeds the allowed percentage.");
+   End-If;
+End-If;

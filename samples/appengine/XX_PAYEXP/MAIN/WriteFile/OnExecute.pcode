@@ -1,0 +1,10 @@
+/* Write confirmed paychecks to a pipe-delimited file for the bank */
+Local File &out = GetFile("payroll_" | XX_PAYEXP_AET.PROCESS_INSTANCE.Value | ".txt", "W", %FilePath_Relative);
+Local SQL &checks = CreateSQL("SELECT EMPLID, PAYCHECK_NBR, NET_PAY FROM PS_PAY_CHECK WHERE PAY_END_DT = :1", XX_PAYEXP_AET.PAY_END_DT.Value);
+Local string &emplid;
+Local number &check, &net;
+
+While &checks.Fetch(&emplid, &check, &net)
+   &out.WriteLine(&emplid | "|" | &check | "|" | &net);
+End-While;
+&out.Close();

@@ -1,0 +1,13 @@
+/* Return the formatted display name for an employee */
+Function GetEmployeeName(&emplid As string) Returns string
+   Local string &name;
+   SQLExec("SELECT NAME_DISPLAY FROM PS_PERSON_NAME WHERE EMPLID = :1", &emplid, &name);
+   Return &name;
+End-Function;
+
+/* True when the employee has an active job on the given date */
+Function IsActiveEmployee(&emplid As string, &asOf As date) Returns boolean
+   Local string &status;
+   SQLExec("SELECT HR_STATUS FROM PS_JOB WHERE EMPLID = :1 AND EFFDT <= :2 ORDER BY EFFDT DESC", &emplid, &asOf, &status);
+   Return (&status = "A");
+End-Function;

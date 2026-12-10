@@ -1,0 +1,4 @@
+/* Hide compensation grid for users without the payroll role */
+If Not IsUserInRole("Payroll Administrator") Then
+   GetLevel0()(1).GetRowset(Scroll.JOB)(1).GetRowset(Scroll.COMPENSATION).HideAllRows();
+End-If;

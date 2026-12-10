@@ -1,0 +1,33 @@
+import XX_HR:Integration:IEventHandler;
+import XX_HR:Util:Logger;
+
+class BaseHandler implements XX_HR:Integration:IEventHandler
+   method BaseHandler(&name As string);
+   method Handle(&emplid As string, &effdt As date) Returns boolean;
+   method Process(&emplid As string, &effdt As date) abstract;
+protected
+   instance XX_HR:Util:Logger &log;
+private
+   instance string &handlerName;
+end-class;
+
+method BaseHandler
+   /+ &name as String +/
+   &handlerName = &name;
+   &log = create XX_HR:Util:Logger(&name);
+end-method;
+
+/* Template method: log, run the subclass logic, trap and record failures */
+method Handle
+   /+ &emplid as String, +/
+   /+ &effdt as Date +/
+   /+ Returns Boolean +/
+   try
+      &log.Info("Start " | &emplid);
+      %This.Process(&emplid, &effdt);
+      Return True;
+   catch Exception &e
+      &log.LogError(&e.ToString());
+      Return False;
+   end-try;
+end-method;

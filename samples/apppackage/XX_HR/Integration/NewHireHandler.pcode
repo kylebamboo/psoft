@@ -1,0 +1,22 @@
+import XX_HR:Integration:BaseHandler;
+
+class NewHireHandler extends XX_HR:Integration:BaseHandler
+   method NewHireHandler();
+   method Process(&emplid As string, &effdt As date);
+end-class;
+
+method NewHireHandler
+   %Super = create XX_HR:Integration:BaseHandler("NewHire");
+end-method;
+
+/* Queue equipment and badge requests for a new worker */
+method Process
+   /+ &emplid as String, +/
+   /+ &effdt as Date +/
+   Local Record &req = CreateRecord(Record.XX_ONBOARD_REQ);
+   &req.EMPLID.Value = &emplid;
+   &req.START_DT.Value = &effdt;
+   &req.REQUEST_STATUS.Value = "P";
+   &req.Insert();
+   &log.Info("Onboarding request created");
+end-method;

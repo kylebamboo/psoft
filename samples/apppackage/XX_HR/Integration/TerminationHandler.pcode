@@ -1,0 +1,19 @@
+import XX_HR:Integration:BaseHandler;
+import HR_UTIL:Notifier;
+
+class TerminationHandler extends XX_HR:Integration:BaseHandler
+   method TerminationHandler();
+   method Process(&emplid As string, &effdt As date);
+end-class;
+
+method TerminationHandler
+   %Super = create XX_HR:Integration:BaseHandler("Termination");
+end-method;
+
+method Process
+   /+ &emplid as String, +/
+   /+ &effdt as Date +/
+   Local Notifier &notifier = create Notifier();
+   SQLExec("UPDATE PS_XX_BADGE SET ACTIVE_FLAG = 'N', END_DT = :2 WHERE EMPLID = :1", &emplid, &effdt);
+   &notifier.NotifyTermination(&emplid);
+end-method;

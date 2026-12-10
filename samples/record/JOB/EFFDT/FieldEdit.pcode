@@ -1,0 +1,8 @@
+/* Do not allow an effective date before the hire date */
+Local date &hireDt;
+
+SQLExec("SELECT HIRE_DT FROM PS_EMPLOYMENT WHERE EMPLID = :1 AND EMPL_RCD = :2", JOB.EMPLID.Value, JOB.EMPL_RCD.Value, &hireDt);
+
+If All(&hireDt) And JOB.EFFDT.Value < &hireDt Then
+   Error MsgGet(1000, 12, "Effective date cannot be earlier than the hire date.");
+End-If;

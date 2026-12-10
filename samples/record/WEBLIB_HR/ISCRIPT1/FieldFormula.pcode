@@ -1,0 +1,8 @@
+/* Return employee details as JSON for a REST-like call */
+Function IScript_EmployeeJson()
+   Local string &emplid = %Request.GetParameter("emplid");
+   Local string &name;
+   SQLExec("SELECT NAME FROM PS_PERSONAL_DATA WHERE EMPLID = :1", &emplid, &name);
+   %Response.SetContentType("application/json");
+   %Response.Write("{""emplid"":""" | &emplid | """,""name"":""" | &name | """}");
+End-Function;

@@ -1,0 +1,20 @@
+import XX_HR:Integration:*;
+
+class HandlerFactory
+   method Create(&action As string) Returns XX_HR:Integration:IEventHandler;
+end-class;
+
+/* Pick the handler for a job action code */
+method Create
+   /+ &action as String +/
+   /+ Returns XX_HR:Integration:IEventHandler +/
+   Evaluate &action
+   When = "HIR"
+   When = "REH"
+      Return create XX_HR:Integration:NewHireHandler();
+   When = "TER"
+      Return create XX_HR:Integration:TerminationHandler();
+   When-Other
+      throw CreateException(0, 0, "No handler for action " | &action);
+   End-Evaluate;
+end-method;

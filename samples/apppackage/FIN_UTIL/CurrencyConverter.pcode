@@ -1,0 +1,20 @@
+class CurrencyConverter
+   method Convert(&amount As number, &fromCd As string, &toCd As string, &asOf As date) Returns number;
+end-class;
+
+method Convert
+   /+ &amount as Number, +/
+   /+ &fromCd as String, +/
+   /+ &toCd as String, +/
+   /+ &asOf as Date +/
+   /+ Returns Number +/
+   Local number &mult, &div;
+   If &fromCd = &toCd Then
+      Return &amount;
+   End-If;
+   SQLExec("SELECT RATE_MULT, RATE_DIV FROM PS_RT_RATE_TBL WHERE FROM_CUR = :1 AND TO_CUR = :2 AND EFFDT <= :3 ORDER BY EFFDT DESC", &fromCd, &toCd, &asOf, &mult, &div);
+   If None(&div) Then
+      throw CreateException(0, 0, "No exchange rate found");
+   End-If;
+   Return Round(&amount * &mult / &div, 2);
+end-method;

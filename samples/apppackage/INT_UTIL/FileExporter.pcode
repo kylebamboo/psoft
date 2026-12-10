@@ -1,0 +1,24 @@
+class FileExporter
+   method ExportDepartments(&path As string) Returns number;
+end-class;
+
+method ExportDepartments
+   /+ &path as String +/
+   /+ Returns Number +/
+   Local File &file;
+   Local SQL &sql;
+   Local string &deptid, &descr;
+   Local number &rows = 0;
+   try
+      &file = GetFile(&path, "W", %FilePath_Absolute);
+      &sql = CreateSQL("SELECT DEPTID, DESCR FROM PS_DEPT_TBL ORDER BY DEPTID");
+      While &sql.Fetch(&deptid, &descr)
+         &file.WriteLine(&deptid | "," | &descr);
+         &rows = &rows + 1;
+      End-While;
+      &file.Close();
+   catch Exception &e
+      MessageBox(0, "", 0, 0, "Export failed: " | &e.ToString());
+   end-try;
+   Return &rows;
+end-method;

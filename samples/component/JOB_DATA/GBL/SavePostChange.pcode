@@ -1,0 +1,16 @@
+import HR_UTIL:Notifier;
+
+Local HR_UTIL:Notifier &notifier;
+Local Record &audit;
+
+&audit = CreateRecord(Record.XX_JOB_AUDIT);
+&audit.EMPLID.Value = JOB.EMPLID.Value;
+&audit.EFFDT.Value = JOB.EFFDT.Value;
+&audit.OPRID.Value = %OperatorId;
+&audit.AUDIT_DTTM.Value = %Datetime;
+&audit.Insert();
+
+If JOB.ACTION.Value = "TER" Then
+   &notifier = create HR_UTIL:Notifier();
+   &notifier.NotifyTermination(JOB.EMPLID.Value);
+End-If;

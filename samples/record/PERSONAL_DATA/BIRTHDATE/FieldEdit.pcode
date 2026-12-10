@@ -1,0 +1,6 @@
+rem Workers must be at least sixteen years old;
+Local number &age = DateDiff(PERSONAL_DATA.BIRTHDATE.Value, %Date) / 365.25;
+
+If &age < 16 Then
+   Error "Employee is below the minimum working age.";
+End-If;

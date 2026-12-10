@@ -1,0 +1,21 @@
+class Notifier
+   method NotifyTermination(&emplid As string);
+private
+   method LookupManagerEmail(&emplid As string) Returns string;
+end-class;
+
+method NotifyTermination
+   /+ &emplid as String +/
+   Local string &to = %This.LookupManagerEmail(&emplid);
+   If All(&to) Then
+      SendMail(0, &to, "", "", "Employee termination", "Employee " | &emplid | " has been terminated.");
+   End-If;
+end-method;
+
+method LookupManagerEmail
+   /+ &emplid as String +/
+   /+ Returns String +/
+   Local string &email;
+   SQLExec("SELECT E.EMAIL_ADDR FROM PS_JOB J, PS_EMAIL_ADDRESSES E WHERE J.EMPLID = :1 AND E.EMPLID = J.SUPERVISOR_ID", &emplid, &email);
+   Return &email;
+end-method;

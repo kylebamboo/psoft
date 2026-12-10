@@ -1,0 +1,4 @@
+/* Contract for anything that reacts to an HR lifecycle event */
+interface IEventHandler
+   method Handle(&emplid As string, &effdt As date) Returns boolean;
+end-interface;
